@@ -1,9 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react'
 import LeftNav from '@/components/RightNav'
 import RequireAuth from '@/components/RequireAuth'
-import { Card, CardBody, CardHeader, Spinner } from '@heroui/react'
-import { useRequest } from '@/hooks/useRequest'
-import { useAuth } from '@/context/AuthContext'
+import { Card, CardBody, CardHeader, Spinner, Switch } from '@heroui/react'
+import { FaceDetection, FaceAnalysis, FaceDetectionResult } from '@/components/deepface'
 
 
 
@@ -11,12 +10,16 @@ const PaymentPage = () => {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const [cameraReady, setCameraReady] = useState(false)
   const [cameraError, setCameraError] = useState<string | null>(null)
-  const { token } = useAuth()
-  const getToken = React.useCallback(() => token, [token])
-  const { get } = useRequest(getToken)
-
-  const [availability, setAvailability] = useState<{ menuItemId: string; name: string; price: number; available: number }[]>([])
-  const [loadingInventory, setLoadingInventory] = useState(false)
+  
+  // Face detection state
+  const [faceDetectionEnabled, setFaceDetectionEnabled] = useState(true)
+  const [faceResults, setFaceResults] = useState<FaceDetectionResult[]>([])
+  const [faceAnalysisLoading, setFaceAnalysisLoading] = useState(false)
+  
+  const handleFaceDetection = (results: FaceDetectionResult[]) => {
+    setFaceResults(results)
+    setFaceAnalysisLoading(false)
+  }
 
   useEffect(() => {
     let stream: MediaStream | null = null
@@ -41,20 +44,20 @@ const PaymentPage = () => {
     }
   }, [])
 
-  useEffect(() => {
-    const load = async () => {
-      setLoadingInventory(true)
-      try {
-        const inv = await get<Inventory[]>(`/inventory`)
-        setInventory(inv.data || [])
-        const avail = await get<{ menuItemId: string; name: string; price: number; available: number }[]>(`/stock/availability`)
-        setAvailability(avail.data || [])
-      } finally {
-        setLoadingInventory(false)
-      }
-    }
-    load()
-  }, [])
+  // useEffect(() => {
+  //   const load = async () => {
+  //     setLoadingInventory(true)
+  //     try {
+  //       const inv = await get<Inventory[]>(`/inventory`)
+  //       setInventory(inv.data || [])
+  //       const avail = await get<{ menuItemId: string; name: string; price: number; available: number }[]>(`/stock/availability`)
+  //       setAvailability(avail.data || [])
+  //     } finally {
+  //       setLoadingInventory(false)
+  //     }
+  //   }
+  //   load()
+  // }, [])
 
   return (
     <RequireAuth>
@@ -71,9 +74,20 @@ const PaymentPage = () => {
               {/* Camera Section */}
               <Card className="hover:shadow-lg transition-all duration-200">
                 <CardHeader className="pb-3">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xl">📹</span>
-                    <h2 className="text-xl font-semibold">Customer Recognition</h2>
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xl">📹</span>
+                      <h2 className="text-xl font-semibold">Customer Recognition</h2>
+                    </div>
+                    <Switch
+                      isSelected={faceDetectionEnabled}
+                      onValueChange={setFaceDetectionEnabled}
+                      size="sm"
+                      color="success"
+                      thumbIcon={faceDetectionEnabled ? '🤖' : '📷'}
+                    >
+                      AI Detection
+                    </Switch>
                   </div>
                 </CardHeader>
                 <CardBody>
@@ -100,6 +114,14 @@ const PaymentPage = () => {
                       muted 
                       playsInline 
                     />
+                    
+                    {/* Face Detection Overlay */}
+                    <FaceDetection
+                      videoRef={videoRef}
+                      onDetection={handleFaceDetection}
+                      isEnabled={faceDetectionEnabled && cameraReady}
+                      detectionInterval={500}
+                    />
                   </div>
                   <div className="mt-4 p-3 bg-default-100 rounded-lg">
                     <div className="flex items-center justify-between text-sm">
@@ -112,62 +134,12 @@ const PaymentPage = () => {
                 </CardBody>
               </Card>
 
-              {/* Menu Items Section */}
-              <Card className="hover:shadow-lg transition-all duration-200">
-                <CardHeader className="pb-3">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xl">🛒</span>
-                    <h2 className="text-xl font-semibold">Available Items</h2>
-                  </div>
-                </CardHeader>
-                <CardBody>
-                  {loadingInventory ? (
-                    <div className="flex items-center justify-center py-12">
-                      <Spinner size="lg" label="Loading menu items..." />
-                    </div>
-                  ) : (
-                    <div className="space-y-4">
-                      {availability.length > 0 ? (
-                        <div className="grid grid-cols-1 gap-3 max-h-96 overflow-y-auto">
-                          {availability.map((item) => (
-                            <div 
-                              key={item.menuItemId} 
-                              className={`p-4 border rounded-lg transition-all duration-200 cursor-pointer hover:shadow-md ${
-                                item.available > 0 
-                                  ? 'border-success-200 bg-success-50 dark:bg-success-950 hover:bg-success-100 dark:hover:bg-success-900' 
-                                  : 'border-danger-200 bg-danger-50 dark:bg-danger-950 opacity-60 cursor-not-allowed'
-                              }`}
-                            >
-                              <div className="flex justify-between items-start mb-2">
-                                <h3 className="font-semibold text-lg">{item.name}</h3>
-                                <span className="text-xl font-bold text-green-600">¥{item.price.toFixed(2)}</span>
-                              </div>
-                              <div className="flex justify-between items-center text-sm">
-                                <span className={`font-medium ${
-                                  item.available > 0 ? 'text-success-600' : 'text-danger-600'
-                                }`}>
-                                  {item.available > 0 ? `✅ ${item.available} available` : '❌ Out of stock'}
-                                </span>
-                                {item.available > 0 && (
-                                  <span className="bg-primary-100 text-primary-700 px-2 py-1 rounded text-xs font-medium">
-                                    Ready to order
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        <div className="text-center py-12">
-                          <div className="text-6xl mb-4">🍽️</div>
-                          <h3 className="text-xl font-semibold mb-2">No menu items available</h3>
-                          <p className="text-foreground-600 mb-4">Configure your menu items in the Stock section first</p>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </CardBody>
-              </Card>
+              {/* Face Analysis Section */}
+              <FaceAnalysis
+                results={faceResults}
+                isLoading={faceAnalysisLoading}
+                error={null}
+              />
             </div>
           </div>
         </main>
